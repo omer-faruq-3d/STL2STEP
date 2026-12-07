@@ -1,0 +1,14 @@
+# sanal ortam ve derleme artiklari
+.venv/
+__pycache__/
+*.pyc
+
+# donusum girdi/ciktilari (modeller depoya girmez)
+*.stl
+*.step
+*.stp
+*.rapor.json
+onizleme-*.png
+
+# sinama ciktilari
+tests/out/
