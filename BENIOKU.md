@@ -81,6 +81,10 @@ dışa aktarım hatası mı" sorusuna evet/hayır der.
 
 - Her STL köşe noktası, ait olduğu STEP yüzeyine en fazla **tolerans** kadar uzaktır (idealleştirme açıksa en fazla
   "en büyük kayma" kadar). Rapordaki "en büyük sapma" bunun ölçülen değeridir.
+- Tek istisna: alanı ihmal edilebilir (parça alanının yüz binde birinden ya da 30 tolerans karesinden küçük) ve
+  kendi başına kurulamayan iğne yüzler, en çok **5 tolerans** uzaktaki komşu yüze katılır. Aksi halde o iğne yüzünden
+  komşu büyük yüzlerin fasete dökülmesi gerekirdi. Kaç yüzün katıldığı ve oradaki sapma günlüğe yazılır,
+  "en büyük sapma" değerine de yansır.
 - Tolerans içinde bir yüzeye oturmayan bölge analitik yüze çevrilmez; düz faset olarak kalır. Detay silinmez.
 - Kurulan her eğri yüz ayrı ayrı denetlenir: alanı kaynak üçgenlerle uyuşmalı, sınırı kendini kesmemeli, kenarları
   yüzeye oturmalı ve OpenCascade tarafından üçgenlenebilmeli. Geçemeyen yüz (yalnızca o yüz) fasete düşürülür.

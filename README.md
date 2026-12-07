@@ -26,6 +26,13 @@ Bilinen yanıtlı sentetik parçalarla gerileme takımı:
 .venv\Scripts\python.exe tests\regress.py . tests\out
 ```
 
+Gerçek modellerle kıyas (modeller depoda değildir; klasördeki her `*.stl` çevrilir ve yüz sayıları
+`tests/bench_expected.json` ile karşılaştırılır):
+
+```
+.venv\Scripts\python.exe tests\bench.py C:\modellerim --jobs 4
+```
+
 ## Durum
 
 - CAD'den çıkmış mekanik parçalar için tasarlandı; organik/taranmış modellerde çoğu yüzey faset kalır.

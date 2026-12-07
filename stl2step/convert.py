@@ -100,6 +100,107 @@ def _pcurve_gap(F):
     return worst
 
 
+def _face_report(F):
+    """Debugging aid: what exactly does the validity check dislike about a face?"""
+    from OCP.BRepCheck import BRepCheck_Face, BRepCheck_Wire
+    out = []
+    try:
+        bf = BRepCheck_Face(F)
+        out.append("teller: kesisme %s | sinif %s | yon %s" % (
+            bf.IntersectWires(False).name[10:], bf.ClassifyWires(False).name[10:], bf.OrientationOfWires(False).name[10:]))
+        sf = BRepAdaptor_Surface(F)
+        out.append("yuzey uv: u %.4f..%.4f v %.4f..%.4f" % (sf.FirstUParameter(), sf.LastUParameter(), sf.FirstVParameter(), sf.LastVParameter()))
+        an = BRepCheck_Analyzer(F)
+        for w in _explore(F, TopAbs_WIRE):
+            W = TopoDS.Wire(w)
+            kinds, lo, hi, badv, bade = {}, [1e300, 1e300], [-1e300, -1e300], 0, 0
+            for e in _explore(W, TopAbs_EDGE):
+                e = TopoDS.Edge(e)
+                k = BRepAdaptor_Curve(e).GetType().name[8:]
+                kinds[k] = kinds.get(k, 0) + 1
+                if not an.IsValid(e):
+                    bade += 1
+                c2 = BRepAdaptor_Curve2d(e, F)
+                for i in range(5):
+                    q = c2.Value(c2.FirstParameter() + (c2.LastParameter() - c2.FirstParameter()) * i / 4.0)
+                    lo = [min(lo[0], q.X()), min(lo[1], q.Y())]
+                    hi = [max(hi[0], q.X()), max(hi[1], q.Y())]
+            sa = ShapeAnalysis_Wire(W, F, 1e-6)
+            bw = BRepCheck_Wire(W)
+            try:
+                wd = sa.WireData()
+                ne = wd.NbEdges()
+
+                def desc(i):
+                    ad = BRepAdaptor_Curve(wd.Edge(i))
+                    g = GProp_GProps()
+                    BRepGProp.LinearProperties_s(wd.Edge(i), g)
+                    a_, b_ = ad.Value(ad.FirstParameter()), ad.Value(ad.LastParameter())
+                    return "%d:%s L=%.4f (%.3f,%.3f,%.3f)>(%.3f,%.3f,%.3f)" % (
+                        i, ad.GetType().name[8:], g.Mass(), a_.X(), a_.Y(), a_.Z(), b_.X(), b_.Y(), b_.Z())
+                for i in range(1, ne + 1):
+                    if sa.CheckSelfIntersectingEdge(i):
+                        out.append("   kenar kendini kesiyor  %s" % desc(i))
+                    if ne > 1 and sa.CheckIntersectingEdges(i):
+                        out.append("   komsu kenarlar kesisiyor  %s  ||  %s" % (desc(i), desc(i % ne + 1)))
+                    for j in range(i + 2, ne + 1):
+                        if (i == 1 and j == ne) or ne > 60:
+                            continue
+                        if sa.CheckIntersectingEdges(i, j):
+                            out.append("   uzak kenarlar kesisiyor  %s  ||  %s" % (desc(i), desc(j)))
+            except Exception as e:
+                out.append("   kenar dokumu alinamadi: %s" % e)
+            try:
+                from OCP.TopoDS import TopoDS_Edge
+                e1_, e2_ = TopoDS_Edge(), TopoDS_Edge()
+                st = bw.SelfIntersect(F, e1_, e2_, False)
+                out.append("   BRepCheck tel: kapali2d %s | yon %s | kendini kesme %s" % (
+                    bw.Closed2d(F, False).name[10:], bw.Orientation(F, False).name[10:], st.name[10:]))
+                for e_ in (e1_, e2_):
+                    if not e_.IsNull():
+                        ad = BRepAdaptor_Curve(e_)
+                        a_, b_ = ad.Value(ad.FirstParameter()), ad.Value(ad.LastParameter())
+                        c2 = BRepAdaptor_Curve2d(e_, F)
+                        q1, q2 = c2.Value(c2.FirstParameter()), c2.Value(c2.LastParameter())
+                        out.append("      %s (%.3f,%.3f,%.3f)>(%.3f,%.3f,%.3f) uv (%.4f,%.4f)>(%.4f,%.4f)" % (
+                            ad.GetType().name[8:], a_.X(), a_.Y(), a_.Z(), b_.X(), b_.Y(), b_.Z(), q1.X(), q1.Y(), q2.X(), q2.Y()))
+            except Exception as e:
+                out.append("   BRepCheck dokumu alinamadi: %s" % e)
+            out.append("tel: %s | uv u %.4f..%.4f v %.4f..%.4f | gecersiz kenar %d | kendini kesme (SA) %s | kapali %s | BRepCheck tel gecerli %s" % (
+                kinds, lo[0], hi[0], lo[1], hi[1], bade, sa.CheckSelfIntersection(), bw.Closed(False).name[10:], an.IsValid(W)))
+    except Exception as e:
+        out.append("rapor alinamadi: %s" % e)
+    return out
+
+
+def _survives_step(F, defl):
+    """Write one face to STEP, read it back: is it still a valid face that can be triangulated, with the
+    same area?"""
+    import tempfile
+    fd, path = tempfile.mkstemp(suffix=".step", prefix="stl2step_")
+    os.close(fd)
+    try:
+        a0 = shape_area(F)
+        write_step([F], path)
+        rd = STEPControl_Reader()
+        if rd.ReadFile(path) != IFSelect_RetDone:
+            return False
+        rd.TransferRoots()
+        back = rd.OneShape()
+        faces = list(_explore(back, TopAbs_FACE))
+        if len(faces) != 1 or not BRepCheck_Analyzer(back).IsValid():
+            return False
+        F2 = TopoDS.Face(faces[0])
+        return abs(shape_area(F2) - a0) <= 0.01 * abs(a0) + 1e-12 and _meshable(F2, defl) and not _self_intersecting(F2)
+    except Exception:
+        return False
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 def _self_intersecting(F):
     """True if a boundary loop of the face crosses itself in the surface's parameter space. Such a face
     can pass the validity check in memory and still fail to display after a STEP round trip."""
@@ -497,6 +598,7 @@ def _convert_once(mesh, opt, log, curved, pre=None, flat_pinch=False):
     rollbacks, last = 0, 13
     had_pinch, pinch_rounds = False, 0
     sectors = {}                            # how often a curved face was already cut into sectors
+    loose = [0, 0.0]                        # specks joined to a neighbour beyond the tolerance: count, worst
     if pre is not None and curved:
         # surfaces were recognised (and, with several bodies, idealised together) beforehand
         seg, regions, changes, tol_b = pre[:4]
@@ -550,7 +652,11 @@ def _convert_once(mesh, opt, log, curved, pre=None, flat_pinch=False):
                     fx = ShapeFix_Face(F)
                     fx.Perform()
                     F2 = fx.Face()
-                    if face_ok(F2) and abs(shape_area(F2) - shape_area(F)) <= 1e-6 * max(abs(shape_area(F)), 1e-12):
+                    # (same area as before for a rounding-level repair; or, where a hole's outline was
+                    # turned the wrong way, the area of the triangles the face stands for)
+                    am_ = float(mesh.area[regions[r].tris].sum())
+                    if face_ok(F2) and (abs(shape_area(F2) - shape_area(F)) <= 1e-6 * max(abs(shape_area(F)), 1e-12)
+                                        or abs(shape_area(F2) - am_) <= 0.02 * am_):
                         faces[r] = F2
                         mended = True
                 except Exception:
@@ -578,7 +684,11 @@ def _convert_once(mesh, opt, log, curved, pre=None, flat_pinch=False):
                 continue
             if regions[r].prim.kind == "plane" and len(np.unique(seg.fid[regions[r].tris])) == 1:
                 continue
-            if not _meshable(F, defl) or _self_intersecting(F):
+            if not _meshable(F, defl):
+                bad.add(r)
+            elif _self_intersecting(F) and not _survives_step(F, defl):
+                # the outline test is stricter than need be on periodic surfaces; what it guards against is a
+                # face that breaks when written to STEP, so that is what decides
                 bad.add(r)
         # safety net: a face whose area does not match its triangles was trimmed the wrong way round
         for r, F in faces.items():
@@ -625,6 +735,9 @@ def _convert_once(mesh, opt, log, curved, pre=None, flat_pinch=False):
                     am = float(mesh.area[regions[r].tris].sum())
                     why.append("alan %.4g/%.4g" % (shape_area(F), am))
                 log("    [tani] %s %s, %d ucgen: %s" % (regions[r].prim.kind, regions[r].prim.describe(), len(regions[r].tris), ", ".join(why)))
+                if os.environ.get("STL2STEP_DEBUG") == "2" and F is not None and len(regions[r].tris) >= 40:
+                    for line_ in _face_report(F):
+                        log("        " + line_)
                 if os.environ.get("STL2STEP_DEBUG") == "2" and attempt >= 8 and len(regions[r].tris) <= 2:
                     for t_ in regions[r].tris.tolist():
                         log("        ucgen %d: %s" % (t_, np.round(mesh.V[mesh.F[t_]], 4).tolist()))
@@ -672,6 +785,10 @@ def _convert_once(mesh, opt, log, curved, pre=None, flat_pinch=False):
             if am > (1e-5 if r in stuck else 1e-4) * total_area and len(regions[r].tris) > 24:
                 continue
             Pr = mesh.V[np.unique(mesh.F[regions[r].tris])]
+            # A speck (a needle or sliver of negligible area, typical of sloppy meshes) that cannot be built
+            # may join a neighbour up to five tolerances away. The alternative is to send its neighbours,
+            # however large, back to facets on its account. The deviation is recorded and reported.
+            lim_r = 5.0 * tol_b if am <= max(1e-5 * total_area, (30.0 * tol_b) ** 2) else tol_b
             best = None
             for q in b.neighbours.get(r, ()):
                 if q in given or q in stuck or q in bad:
@@ -679,10 +796,13 @@ def _convert_once(mesh, opt, log, curved, pre=None, flat_pinch=False):
                 if getattr(regions[r].prim, "sector_depth", 0) and getattr(regions[q].prim, "sector_depth", 0):
                     continue                # joining two sectors would only undo the cut made to save the face
                 dq = float(np.abs(regions[q].prim.dist(Pr)).max())
-                if dq <= tol_b and (best is None or dq < best[1]):
+                if dq <= lim_r and (best is None or dq < best[1]):
                     best = (q, dq)
             if best is not None:
                 given[r] = best[0]
+                if best[1] > tol_b:
+                    loose[0] += 1
+                    loose[1] = max(loose[1], best[1])
         for r, q in given.items():
             regions[q].tris = np.concatenate([regions[q].tris, regions[r].tris])
             regions[q].dev = max(regions[q].dev, float(np.abs(regions[q].prim.dist(mesh.V[np.unique(mesh.F[regions[r].tris])])).max()))
@@ -759,11 +879,13 @@ def _convert_once(mesh, opt, log, curved, pre=None, flat_pinch=False):
         except Exception:
             pass
     dev = max((r.dev for r in regions), default=0.0)
+    if loose[0]:
+        log("  %d igne yuz (alani ihmal edilebilir, kurulamiyor) komsu yuze katildi; oradaki sapma en cok %.4g mm" % (loose[0], loose[1]))
     curved = sum(mesh.area[r.tris].sum() for r in regions if r.prim.kind != "plane")
     info = dict(tris=len(mesh.F), closed=mesh.closed, valid=bool(valid), kinds=face_kinds(shape), max_dev=float(dev),
                 curved_share=float(curved / max(mesh.area.sum(), 1e-300)), demoted=demoted, unbuilt=unbuilt,
                 edges=stats, t_seg=t_seg, t_total=time.time() - t0, mesh_volume=mesh.volume() if mesh.closed else None,
-                changes=changes, pinch=had_pinch)
+                changes=changes, pinch=had_pinch, loose=loose[0], loose_dev=loose[1])
     try:
         info["volume"] = shape_volume(shape) if mesh.closed else None
     except Exception:

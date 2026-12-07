@@ -636,8 +636,8 @@ def relax_boundaries(seg, regions, passes=12):
 
 def absorb_slivers(seg, regions, passes=6):
     """Needle-thin triangles cannot carry a face of their own (their plane is undefined). A region made only
-    of such triangles is merged into its largest neighbour; every vertex moves by less than the needle's
-    height, which is far below the tolerance."""
+    of such triangles is merged into the largest neighbour whose surface it lies on (within the tolerance;
+    failing that, the closest one within five tolerances). A needle that fits no neighbour stays."""
     m = seg.m
     edge = m.V[m.F[:, [1, 2, 0]]] - m.V[m.F]
     longest = np.linalg.norm(edge, axis=2).max(1)
@@ -665,7 +665,17 @@ def absorb_slivers(seg, regions, passes=6):
             nb = nb[(nb != k) & (nb >= 0)]
             nb = nb[~is_thin[nb]] if len(nb) else nb
             if len(nb):
-                target[k] = int(nb[np.argmax(areas[nb])])
+                # the neighbour the needle lies on, not simply the largest: a needle standing upright in a
+                # wall has its ends on two different faces (top and floor), and joining it to either of them
+                # would make those two touch
+                P = m.V[np.unique(m.F[regions[k].tris])]
+                dq = np.array([float(np.abs(regions[int(q)].prim.dist(P)).max()) for q in nb])
+                fits = dq <= seg.tol
+                if fits.any():
+                    cand = nb[fits]
+                    target[k] = int(cand[np.argmax(areas[cand])])
+                elif dq.min() <= 5.0 * seg.tol:
+                    target[k] = int(nb[np.argmin(dq)])
         if not target:
             break
         for k, j in target.items():

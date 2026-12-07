@@ -409,6 +409,17 @@ def _circle3d(Q):
     return cen, n, r, float(res)
 
 
+def _same_prim(a, b):
+    """True if two primitives are one and the same surface (the same object, or a sector's copy of it)."""
+    if a is b:
+        return True
+    if a.kind != b.kind or a.describe() != b.describe():
+        return False
+    if not np.allclose(a.p, b.p, rtol=0, atol=1e-12):
+        return False
+    return a.kind == "sphere" or np.allclose(a.a, b.a, rtol=0, atol=1e-12)
+
+
 def _harr(pts):
     arr = TColgp_HArray1OfPnt(1, len(pts))
     for i, p in enumerate(pts):
@@ -480,6 +491,10 @@ class Builder:
         both_planes = (A is None or A.kind == "plane") and (Bp is None or Bp.kind == "plane")
         if both_planes and not c.closed:
             return self._polyline_or_line(c, pts, vtop)
+        if A is not None and Bp is not None and A.kind != "plane" and not c.closed and _same_prim(A, Bp):
+            es = self._iso_edge(c, pts, vtop)
+            if es:
+                return es
         k = max(1, int(math.ceil(12.0 / nseg)))
         if self._inscribed(A, Bp, pts):
             # a flat facet lying *in* a curved surface (an unrecognised or demoted piece of it) does not cut
@@ -547,6 +562,27 @@ class Builder:
                                         return [e.Edge()]
                         except Exception:
                             pass
+            # Two surfaces that all but coincide along the chain (one surface recognised as two, say) have no
+            # real intersection: the mesh boundary between them is an arbitrary zig-zag, and a curve through
+            # it loops over itself. If a smooth curve between the same ends lies on both surfaces and is
+            # clearly shorter than the mesh path, it is the boundary.
+            if len(prims) == 2 and len(pts) >= 4:
+                path = float(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum())
+                chord = float(np.linalg.norm(pts[-1] - pts[0]))
+                if chord > 1e-9 and path > 1.2 * chord:
+                    S = _refine(np.array([pts[0], pts[-1]]), A, Bp, 16, self.tol)
+                    smooth = float(np.linalg.norm(np.diff(S, axis=0), axis=1).sum())
+                    if (path > 1.2 * smooth
+                            and max(float(np.abs(p_.dist(S)).max()) for p_ in prims) <= self.tol
+                            and max(float(np.abs(p_.dist(pts)).max()) for p_ in prims) <= self.tol):
+                        dev_ = np.min(np.stack([_seg_dist(pts, S[i], S[i + 1]) for i in range(len(S) - 1)]), axis=0)
+                        # (the smooth curve hands the strip between it and the mesh path to the other face;
+                        # that must stay a small share of either of them)
+                        swept_ = float((0.5 * (dev_[:-1] + dev_[1:]) * np.linalg.norm(np.diff(pts, axis=0), axis=1)).sum())
+                        self._swallows(c, pts, dev_)
+                        if swept_ <= 0.15 * min(self._rarea[r_] for r_ in (c.left, c.right)):
+                            self.stats["smoothed"] = self.stats.get("smoothed", 0) + 1
+                            return self._spline(S, V1, V2)
             return self._spline(Q, V1, V2)
         # closed chain
         fit = self._closed_circle(c, Q)
@@ -564,6 +600,49 @@ class Builder:
         V1 = vtop[c.verts[0]]
         Vm = BRepBuilderAPI_MakeVertex(P(Q[mid])).Vertex()
         return self._spline(Q[:mid + 1], V1, Vm) + self._spline(Q[mid:], Vm, V1)
+
+    def _iso_edge(self, c, pts, vtop):
+        """Boundary between two pieces of one and the same surface (a full turn cut into sectors). The mesh
+        path between them is an arbitrary zig-zag along facet edges; any curve on the surface will do, so
+        take the straight line in the surface's own (u, v) between the two ends: a ruling, a circle of
+        the surface, or a gentle helix."""
+        try:
+            par = Param(self.mesh, self.regions[c.left])
+            uv = par.uv(pts)
+            u = uv[0, 0] + np.r_[0.0, np.cumsum((np.diff(uv[:, 0]) + math.pi) % TWO_PI - math.pi)]
+            v = uv[:, 1].copy()
+            if par.kind == "torus":
+                v = uv[0, 1] + np.r_[0.0, np.cumsum((np.diff(uv[:, 1]) + math.pi) % TWO_PI - math.pi)]
+            turn = abs(u[-1] - u[0]) + (abs(v[-1] - v[0]) if par.kind in ("torus", "sphere") else 0.0)
+            n = int(min(49, max(9, 3 + math.ceil(turn / math.radians(8.0)))))
+            t_ = np.linspace(0.0, 1.0, n)
+            S = np.array([[q.X(), q.Y(), q.Z()] for q in (
+                par.geom.Value(float(u[0] + s * (u[-1] - u[0])), float(v[0] + s * (v[-1] - v[0]))) for s in t_)])
+            if not np.isfinite(S).all() or max(np.linalg.norm(S[0] - pts[0]), np.linalg.norm(S[-1] - pts[-1])) > 4 * self.tol:
+                return None
+            S[0], S[-1] = pts[0], pts[-1]
+            dev = np.min(np.stack([_seg_dist(pts, S[i], S[i + 1]) for i in range(n - 1)]), axis=0)
+            self._swallows(c, pts, dev)                       # (fills self._rarea)
+            swept = float((0.5 * (dev[:-1] + dev[1:]) * np.linalg.norm(np.diff(pts, axis=0), axis=1)).sum())
+            if swept > 0.15 * min(self._rarea[c.left], self._rarea[c.right]):
+                return None
+            V1, V2 = vtop[c.verts[0]], vtop[c.verts[-1]]
+            if np.linalg.norm(S[-1] - S[0]) > 1e-9 and _seg_dist(S, S[0], S[-1]).max() <= self.eps:
+                e = BRepBuilderAPI_MakeEdge(V1, V2)
+                if e.IsDone():
+                    self.stats["line"] += 1
+                    return [e.Edge()]
+            fit = _circle3d(S)
+            if fit is not None and fit[3] <= self.eps and self._real_arc(S, fit[2]):
+                arc = GC_MakeArcOfCircle(P(S[0]), P(S[n // 2]), P(S[-1]))
+                if arc.IsDone():
+                    e = BRepBuilderAPI_MakeEdge(arc.Value(), V1, V2)
+                    if e.IsDone():
+                        self.stats["arc"] += 1
+                        return [e.Edge()]
+            return self._spline(S, V1, V2)
+        except Exception:
+            return None
 
     def _swallows(self, c, pts, dev):
         """True if replacing the mesh path `pts` by a curve that lies `dev` away from its points would take
@@ -734,10 +813,18 @@ class Builder:
             except Exception:
                 continue
             d = max(float(np.abs(pm.dist(Q)).max()) for pm in prims) if prims else 0.0
-            if d > self.edge_cap:
+            # (a face that took in a speck beyond the tolerance has a recorded deviation; its edges there
+            # are that far off by design)
+            cap = max(self.edge_cap, 1.5 * max((self.regions[r].dev for r in (c.left, c.right) if r >= 0), default=0.0))
+            if d > cap:
+                if os.environ.get("STL2STEP_DEBUG") == "2":
+                    self.log("  kenar yuzeyden uzak: %.4f > %.4f | %s | sol %s (%d ucgen, sapma %.4f) sag %s (%d ucgen, sapma %.4f) | zincir %d nokta" % (
+                        d, cap, BRepAdaptor_Curve(TopoDS.Edge(e)).GetType().name[8:],
+                        *[x for r in (c.left, c.right) for x in ((self.regions[r].prim.kind, len(self.regions[r].tris), self.regions[r].dev) if r >= 0 else ("-", 0, 0.0))],
+                        len(c.verts)))
                 # never hide a real mismatch behind a huge tolerance: report the faces instead
                 self.overtol.update(r for r in (c.left, c.right) if r >= 0)
-                d = self.edge_cap
+                d = cap
             worst = max(worst, d)
             if d > 5e-8:
                 self.B.UpdateEdge(e, 1.5 * d + 1e-7)
@@ -841,8 +928,10 @@ class Builder:
 
     def _band_face(self, r, loops, chains):
         """One periodic face with a seam, the way CAD systems represent holes, shafts, rings and ball ends."""
+        dbg = self.log if os.environ.get("STL2STEP_DEBUG") else (lambda *a: None)
         got = self._band_circles(r, loops, chains)
         if got is None:
+            dbg("  bant %d: sinirlar es eksenli cember degil" % r)
             return None
         circles, axis = got
         reg = self.regions[r]
@@ -878,6 +967,7 @@ class Builder:
         items.sort(key=lambda it: it[0])
         lo, hi = items
         if hi[0] - lo[0] < 1e-9:
+            dbg("  bant %d (%s): iki cember ayni v'de: %.6f / %.6f, cember yaricaplari %s" % (r, prim.describe(), lo[0], hi[0], [round(float(c_[3]), 4) for c_ in circles]))
             return None
         # seam from the low circle's vertex to the high one's
         if k in ("cylinder", "cone"):
@@ -890,9 +980,11 @@ class Builder:
                 pm = prim.p + prim.r * (math.cos(vm) * e1 + math.sin(vm) * prim.a)
             arc = GC_MakeArcOfCircle(P(lo[4]), P(pm), P(hi[4]))
             if not arc.IsDone():
+                dbg("  bant %d: dikis yayi kurulamadi" % r)
                 return None
             mk = BRepBuilderAPI_MakeEdge(arc.Value(), lo[3], hi[3])
         if not mk.IsDone():
+            dbg("  bant %d: dikis kenari kurulamadi" % r)
             return None
         Es = mk.Edge()
         F = TopoDS_Face()
@@ -912,6 +1004,7 @@ class Builder:
             c_lo = Geom2d_Line(gp_Pnt2d(0.0, lo[0]), gp_Dir2d(0.0, 1.0))
             B.UpdateEdge(Es, c_hi, c_lo, F, 1e-7)
         elif not self._seam_pcurves(Es, par, F):
+            dbg("  bant %d: dikis parametre egrisi kurulamadi" % r)
             return None
         # pcurves were added by hand: let SameParameter measure them and set honest tolerances
         for E in (lo[1], hi[1], Es):
