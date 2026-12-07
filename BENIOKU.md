@@ -27,7 +27,7 @@ Dönüşüm yapay zekâ kullanmaz; aynı girdi her zaman aynı çıktıyı verir
 | Boşluk toleransı (`--gap`) | İki ayrı gövdenin karşılıklı duran düz yüzleri bu mesafeden yakınsa ortak bir düzleme alınır; böylece arada kıl payı boşluk kalan parçalar da birleşir. Yüzler en çok bu değerin yarısı kadar kayar. | 0 |
 | Eğri yüzey açı sınırı (`--angle`) | Komşu fasetler arasındaki açı bundan küçükse aynı eğri yüzeyin parçası sayılır. Çok kaba (az kenarlı) silindirler için artırın. | 32° |
 | Sehim sınırı (`--sag`) | Oturtulan yüzey ile düz üçgenlerin kendisi arasındaki en büyük fark (mm). Bilerek fasetli tasarlanmış yüzeylerin eğriye çevrilmesini önler. 0 = otomatik (parça boyutunun %0,2'si). | 0 (otomatik) |
-| Süre sınırı (`--max-seconds`) | Gövde başına eğri yüzey arama süresi. Dolarsa kalan bölgeler düz faset kalır. | 600 |
+| Süre sınırı (`--max-seconds`) | Gövde başına eğri yüzey arama süresi. Dolarsa bakılamayan bölgeler düz faset kalır (yalnızca gerçekten eşdüzlem olanlar birleştirilir) ve yüz sayısı belirgin artar; günlükte "sure siniri doldu" yazar. Bu durumda değeri artırıp yeniden çevirin. | 600 |
 
 ### İdealleştirme (v2, isteğe bağlı)
 

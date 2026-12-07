@@ -788,7 +788,9 @@ def _convert_once(mesh, opt, log, curved, pre=None, flat_pinch=False):
             # A speck (a needle or sliver of negligible area, typical of sloppy meshes) that cannot be built
             # may join a neighbour up to five tolerances away. The alternative is to send its neighbours,
             # however large, back to facets on its account. The deviation is recorded and reported.
-            lim_r = 5.0 * tol_b if am <= max(1e-5 * total_area, (30.0 * tol_b) ** 2) else tol_b
+            # (five times the tolerance the user asked for: the working tolerance of an idealised body is
+            # larger, and must not stretch this allowance with it)
+            lim_r = max(tol_b, 5.0 * opt.tol) if am <= max(1e-5 * total_area, (30.0 * opt.tol) ** 2) else tol_b
             best = None
             for q in b.neighbours.get(r, ()):
                 if q in given or q in stuck or q in bad:

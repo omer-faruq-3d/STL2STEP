@@ -486,6 +486,37 @@ class Segmenter:
                 break
         return best
     # ------------------------------------------------------------------ main
+    def _flat_patch(self, seed, avail):
+        """Facets reachable from `seed` that are truly coplanar with it: normals within half a degree and
+        corners within a fifth of the tolerance of its plane. (Deliberately much stricter than the plane
+        merging below: the facets of a gently curved surface must not count as flat here.)"""
+        m = self.m
+        ptr, idx = self.adj_all
+        cos_p = math.cos(math.radians(0.5))
+        lim = 0.2 * self.tol
+        n0, c0 = self.fN[seed], self.fC[seed]
+        if not np.isfinite(n0).all() or np.linalg.norm(n0) < 0.5:
+            return [seed]
+        self._tick += 1
+        st, tk = self._stamp, self._tick
+        st[seed] = tk
+        stack, R = [seed], [seed]
+        while stack:
+            a = stack.pop()
+            for b in idx[ptr[a]:ptr[a + 1]]:
+                b = int(b)
+                if st[b] == tk or not avail[b]:
+                    continue
+                st[b] = tk
+                if self.fN[b] @ n0 < cos_p:
+                    continue
+                tb = self.f_tri[self.f_ptr[b]:self.f_ptr[b + 1]]
+                if np.abs((m.V[m.F[tb]].reshape(-1, 3) - c0) @ n0).max() > lim:
+                    continue
+                stack.append(b)
+                R.append(b)
+        return R
+
     def run(self, curved=True):
         """curved=False is the safe mode: no surface fitting at all, one planar region per coplanar facet."""
         m = self.m
@@ -498,17 +529,26 @@ class Segmenter:
         done_area = 0.0
         t_start = time.time()
         fails = 0
+        flat = np.zeros(nf, bool)           # facets of a flat patch on which a curved fit already failed
+        timed_out = False
         for seed in order:
             seed = int(seed)
             if not curved:
                 break
-            if not avail[seed] or nsm[seed] < 2:
+            if not avail[seed] or nsm[seed] < 2 or flat[seed]:
                 continue
             if self.max_seconds is not None and time.time() - t_start > self.max_seconds:
                 self.log("  sure siniri (%.0f sn) doldu: kalan bolgeler duz faset olarak birakildi" % self.max_seconds)
+                timed_out = True
                 break
             best = self._try_seed(seed, avail)
             if best is None:
+                # No curved surface starts here. The facets lying in this one's plane would only repeat the
+                # same failed search (a flat face triangulated as a fan has hundreds of them), so they are
+                # not tried again; facets of a curved surface next to it are not in that plane and still are.
+                patch = self._flat_patch(seed, avail)
+                if len(patch) >= 3:
+                    flat[patch] = True
                 continue
             prim, R, sign, dev, a = best
             avail[R] = False
@@ -519,6 +559,12 @@ class Segmenter:
         ptr, idx = self.adj_all
         cos_p = math.cos(math.radians(3.0))
         tol = self.tol
+        if timed_out:
+            # What is left may be curved surface that was never looked at. Merging its facets into planes
+            # "within the tolerance" gives overlapping strips that cannot be built; only facets that are
+            # truly coplanar are merged then, the rest stay as they are.
+            cos_p = math.cos(math.radians(0.5))
+            tol = 0.2 * self.tol
         for seed in order:
             seed = int(seed)
             if not avail[seed]:
