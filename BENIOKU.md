@@ -69,8 +69,13 @@ Kural motoru sınırdaki değişikliklerde temkinli davranır. İsterseniz bu **
 (`--ai`, pencerede "Kararsız noktaları AI'a sor"). Dönüşümün kendisi AI kullanmaz; AI yalnızca "bu fark tasarım gereği mi,
 dışa aktarım hatası mı" sorusuna evet/hayır der.
 
-- Ayarlar: pencerede **AI ayarları...** (servis, adres, model, API anahtarı). OpenAI biçimindeki her servis çalışır
-  (DeepSeek, OpenAI, OpenRouter ön ayarlı; özel adres girilebilir).
+- Ayarlar: pencerede **AI ayarları...** (servis, adres, model, API anahtarı). Üç tür servis desteklenir:
+  - **OpenAI biçimi:** DeepSeek, OpenAI, Mistral, OpenRouter ve yerel Ollama ön ayarlı; bu biçimi konuşan her servis
+    için özel adres girilebilir (yerel adreslerde anahtar gerekmez).
+  - **Claude (Anthropic):** kendi SDK'sı ile. Bir kez `.venv\Scripts\python.exe -m pip install anthropic` gerekir.
+    Anahtar boş bırakılırsa `ANTHROPIC_API_KEY` ortam değişkeni ya da `ant auth login` oturumu kullanılır.
+  - **Google Gemini:** kendi `generateContent` arayüzü ile; ek paket gerekmez.
+- Ön ayarlardaki model adları ucuz/hızlı modellerdir ve zamanla değişir; gerekirse elle düzeltin.
 - Anahtar bu bilgisayarda düz metin olarak `%APPDATA%\STL2STEP\ai.json` içinde saklanır.
   İsterseniz dosyaya yazmak yerine `STL2STEP_AI_KEY` ortam değişkenini kullanın.
 - Servise yalnızca kararsız değişikliklerin kısa bir özeti gider (kural, fark, kayma, parça boyutu): birkaç yüz token.

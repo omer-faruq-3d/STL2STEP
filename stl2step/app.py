@@ -22,7 +22,7 @@ def run_cli(args):
 
 
 def ai_settings(parent):
-    """Settings window for the optional AI service (any OpenAI-compatible endpoint)."""
+    """Settings window for the optional AI service (OpenAI-compatible, Claude or Gemini)."""
     import tkinter as tk
     from tkinter import ttk, messagebox
     from . import ai
@@ -39,8 +39,8 @@ def ai_settings(parent):
     v_k = tk.StringVar(value=cfg.get("api_key", ""))
 
     def preset(_=None):
-        url, model = ai.PRESETS.get(v_p.get(), ("", ""))
-        if url:
+        kind, url, model = ai.PRESETS.get(v_p.get(), ("openai", "", ""))
+        if url or model:                    # the "custom" entry keeps whatever was typed
             v_u.set(url)
             v_m.set(model)
 
@@ -56,19 +56,22 @@ def ai_settings(parent):
     ttk.Entry(f, textvariable=v_k, width=52, show="*").grid(row=3, column=1, sticky="we", pady=2)
     note = ("Anahtar bu bilgisayarda duz metin olarak saklanir:\n%s\n"
             "Servise yalnizca kararsiz degisikliklerin kisa bir ozeti (kural, fark, kayma, parca boyutu) gider;\n"
-            "mesh, geometri veya dosya adi gonderilmez. Model adlari zamanla degisebilir, gerekirse elle duzeltin." % ai.config_path())
+            "mesh, geometri veya dosya adi gonderilmez. Model adlari zamanla degisebilir, gerekirse elle duzeltin.\n"
+            "Claude: adres bos kalir; 'anthropic' paketi gerekir (.venv\\Scripts\\python.exe -m pip install anthropic).\n"
+            "Anahtar bos birakilirsa ANTHROPIC_API_KEY ya da `ant auth login` oturumu kullanilir." % ai.config_path())
     ttk.Label(f, text=note, foreground="#555", justify="left").grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 8))
     status = ttk.Label(f, text="")
     status.grid(row=6, column=0, columnspan=2, sticky="w")
 
     def current():
-        return dict(saglayici=v_p.get(), base_url=v_u.get().strip(), model=v_m.get().strip(), api_key=v_k.get().strip())
+        return dict(saglayici=v_p.get(), tur=ai.PRESETS.get(v_p.get(), ("openai",))[0], base_url=v_u.get().strip(),
+                    model=v_m.get().strip(), api_key=v_k.get().strip())
 
     def do_test():
         status.config(text="Deneniyor...")
         win.update_idletasks()
         ok, msg = ai.test(current())
-        status.config(text=msg[:110])
+        status.config(text=msg[:160])
 
     def do_save():
         try:
@@ -168,13 +171,23 @@ def run_gui(prefill=None):
     status = ttk.Label(frm, text="")
     status.grid(row=r, column=1, columnspan=2, sticky="w", padx=8)
     r += 1
-    txt = tk.Text(frm, height=20, wrap="word")
-    txt.grid(row=r, column=0, columnspan=3, sticky="nsew", pady=(8, 0))
+    logbox = ttk.Frame(frm)
+    logbox.grid(row=r, column=0, columnspan=3, sticky="nsew", pady=(8, 0))
+    txt = tk.Text(logbox, height=20, wrap="word")
+    bar = ttk.Scrollbar(logbox, orient="vertical", command=txt.yview)
+    txt.configure(yscrollcommand=bar.set)
+    bar.pack(side="right", fill="y")
+    txt.pack(side="left", fill="both", expand=True)
     frm.rowconfigure(r, weight=1)
     frm.columnconfigure(1, weight=1)
 
     def log(msg):
-        root.after(0, lambda: (txt.insert("end", str(msg) + "\n"), txt.see("end")))
+        def put():
+            follow = txt.yview()[1] >= 0.999        # keep the place if the user scrolled back to read
+            txt.insert("end", str(msg) + "\n")
+            if follow:
+                txt.see("end")
+        root.after(0, put)
 
     def work(path, out, opt):
         try:
