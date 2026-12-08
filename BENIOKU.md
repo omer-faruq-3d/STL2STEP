@@ -1,6 +1,6 @@
 # STL2STEP
 
-STL dosyasını, üçgenleri analitik yüzeylerde (düzlem, silindir, koni, küre, torus) birleştirerek STEP'e çevirir.
+STL ya da 3MF dosyasını, üçgenleri analitik yüzeylerde (düzlem, silindir, koni, küre, torus) birleştirerek STEP'e çevirir.
 Dönüşüm yapay zekâ kullanmaz; aynı girdi her zaman aynı çıktıyı verir. İnternet gerektirmez (kurulum hariç).
 
 ## Kurulum (bir kez)
@@ -14,9 +14,13 @@ Dönüşüm yapay zekâ kullanmaz; aynı girdi her zaman aynı çıktıyı verir
 
 ## Kullanım
 
-- **Pencere:** `STL2STEP.bat` dosyasına çift tıklayın ya da bir STL dosyasını üzerine sürükleyip bırakın.
+- **Pencere:** `STL2STEP.bat` dosyasına çift tıklayın ya da bir STL / 3MF dosyasını üzerine sürükleyip bırakın.
 - **Komut satırı:** `stl2step-cli.bat parca.stl -o parca.step --tol 0.01 --gap 0.05`
 - Aynı anda birden fazla kopya çalıştırılabilir; her dönüşüm ayrı bir işlemdir.
+- **3MF:** yapı listesindeki nesneler yerleşimleri ve birimleriyle okunur; her nesne ayrı gövde olur (birbirine değen
+  nesneler birleştirme ayarına göre kaynaşır). Renk ve malzeme aktarılmaz. Dilimleyici proje dosyalarındaki (Bambu Studio,
+  OrcaSlicer, PrusaSlicer) değiştirici, negatif hacim ve destek yardımcıları ile destek nesneleri atlanır; kaç tanesinin
+  atlandığı günlükte yazar.
 
 ### Temel ayarlar (v1)
 

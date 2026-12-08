@@ -5,6 +5,7 @@ __pycache__/
 
 # donusum girdi/ciktilari (modeller depoya girmez)
 *.stl
+*.3mf
 *.step
 *.stp
 *.rapor.json

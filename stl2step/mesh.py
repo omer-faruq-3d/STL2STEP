@@ -1,4 +1,4 @@
-"""STL reading, vertex welding and half-edge connectivity (numpy only)."""
+"""STL reading (3MF: see threemf.py), vertex welding and half-edge connectivity (numpy only)."""
 import re
 import struct
 import numpy as np
@@ -180,6 +180,36 @@ def repair_caps(mesh, eps, passes=12):
     return Mesh(V[used], inv.reshape(-1, 3)), fixed
 
 
+def is_3mf(path):
+    """A 3MF package: by its extension, or (for any other name than *.stl) by being a ZIP archive."""
+    low = path.lower()
+    if low.endswith(".3mf"):
+        return True
+    if low.endswith(".stl"):
+        return False
+    import zipfile
+    return zipfile.is_zipfile(path)
+
+
 def load(path):
-    V, F = weld(read_stl(path))
-    return Mesh(V, F)
+    """Mesh of an STL or 3MF file. `note` on the result says what was read, for the log."""
+    if not is_3mf(path):
+        V, F = weld(read_stl(path))
+        mesh = Mesh(V, F)
+        mesh.note = "STL okundu"
+        return mesh
+    from .threemf import read_3mf
+    parts, notes = read_3mf(path)
+    # every placed object is welded on its own: objects that merely touch stay separate bodies
+    Vs, Fs, n = [], [], 0
+    for tris in parts:
+        V, F = weld(tris)
+        if len(F):
+            Vs.append(V)
+            Fs.append(F + n)
+            n += len(V)
+    if not Fs:
+        raise ValueError("3MF dosyasinda alani olan ucgen bulunamadi")
+    mesh = Mesh(np.vstack(Vs), np.vstack(Fs))
+    mesh.note = "3MF okundu (%d nesne%s)" % (len(Fs), ", %d yardimci hacim atlandi" % notes["skipped"] if notes["skipped"] else "")
+    return mesh

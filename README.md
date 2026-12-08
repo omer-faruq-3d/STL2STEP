@@ -1,9 +1,9 @@
 # STL2STEP
 
-STL dosyasını, üçgenleri analitik yüzeylerde (düzlem, silindir, koni, küre, torus) birleştirerek STEP'e çevirir.
+STL ya da 3MF dosyasını, üçgenleri analitik yüzeylerde (düzlem, silindir, koni, küre, torus) birleştirerek STEP'e çevirir.
 Dönüşüm deterministiktir ve yapay zekâ kullanmaz; Python + OpenCascade (`cadquery-ocp`) ile çalışır.
 
-*Converts STL meshes to STEP by merging triangles into analytic faces (plane, cylinder, cone, sphere, torus)
+*Converts STL and 3MF meshes to STEP by merging triangles into analytic faces (plane, cylinder, cone, sphere, torus)
 within a tolerance. Deterministic, no AI required. Documentation is in Turkish.*
 
 ## Hızlı başlangıç (Windows)
@@ -24,6 +24,7 @@ Bilinen yanıtlı sentetik parçalarla gerileme takımı:
 
 ```
 .venv\Scripts\python.exe tests\regress.py . tests\out
+.venv\Scripts\python.exe tests\threemf.py . tests\out
 ```
 
 Gerçek modellerle kıyas (modeller depoda değildir; klasördeki her `*.stl` çevrilir ve yüz sayıları

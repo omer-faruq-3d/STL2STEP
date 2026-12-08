@@ -918,7 +918,7 @@ def convert(stl_path, step_path, opt=None, log=print):
     opt = opt or Options()
     t0 = time.time()
     mesh = M.load(stl_path)
-    log("STL okundu: %d ucgen, %d kose" % (len(mesh.F), len(mesh.V)))
+    log("%s: %d ucgen, %d kose" % (mesh.note, len(mesh.F), len(mesh.V)))
     mesh, ncap = M.repair_caps(mesh, 0.5 * opt.tol)
     if ncap:
         log("Mesh temizligi: %d sifir alanli ucgen onarildi" % ncap)

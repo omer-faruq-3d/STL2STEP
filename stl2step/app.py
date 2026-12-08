@@ -113,7 +113,8 @@ def run_gui(prefill=None):
     v_ai = tk.BooleanVar(value=False)
 
     def pick_in():
-        p = filedialog.askopenfilename(title="STL dosyasi sec", filetypes=[("STL", "*.stl"), ("Tum dosyalar", "*.*")])
+        p = filedialog.askopenfilename(title="STL ya da 3MF dosyasi sec",
+                                       filetypes=[("STL, 3MF", "*.stl *.3mf"), ("Tum dosyalar", "*.*")])
         if p:
             v_in.set(p)
             v_out.set(_default_out(p))
@@ -125,7 +126,7 @@ def run_gui(prefill=None):
             v_out.set(p)
 
     r = 0
-    ttk.Label(frm, text="STL dosyasi:").grid(row=r, column=0, sticky="w")
+    ttk.Label(frm, text="STL / 3MF dosyasi:").grid(row=r, column=0, sticky="w")
     ttk.Entry(frm, textvariable=v_in, width=70).grid(row=r, column=1, sticky="we", padx=4)
     ttk.Button(frm, text="Sec...", command=pick_in).grid(row=r, column=2)
     r += 1
@@ -204,7 +205,7 @@ def run_gui(prefill=None):
     def start():
         path = v_in.get().strip().strip('"')
         if not os.path.isfile(path):
-            messagebox.showerror("STL -> STEP", "STL dosyasi bulunamadi.")
+            messagebox.showerror("STL -> STEP", "Girdi dosyasi bulunamadi.")
             return
         try:
             from .convert import Options
@@ -238,9 +239,9 @@ def main(argv=None):
             stream.reconfigure(errors="backslashreplace")
         except Exception:
             pass
-    ap = argparse.ArgumentParser(prog="stl2step", description="STL dosyasini sadelestirilmis yuzeylerle STEP'e cevirir.")
-    ap.add_argument("input", nargs="?", help="STL dosyasi (verilmezse pencere acilir)")
-    ap.add_argument("-o", "--output", help="STEP dosyasi (varsayilan: STL ile ayni ad)")
+    ap = argparse.ArgumentParser(prog="stl2step", description="STL ya da 3MF dosyasini sadelestirilmis yuzeylerle STEP'e cevirir.")
+    ap.add_argument("input", nargs="?", help="STL ya da 3MF dosyasi (verilmezse pencere acilir)")
+    ap.add_argument("-o", "--output", help="STEP dosyasi (varsayilan: girdi ile ayni ad)")
     ap.add_argument("--tol", type=float, default=0.01, help="tolerans, mm (varsayilan 0.01)")
     ap.add_argument("--no-merge", action="store_true", help="govdeleri birlestirme")
     ap.add_argument("--gap", type=float, default=0.0, help="birlestirmede bosluk toleransi, mm (varsayilan 0)")
